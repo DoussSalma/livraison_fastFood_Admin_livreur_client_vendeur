@@ -1,0 +1,1 @@
+UPDATE utilisateurs SET mot_de_passe='$2b$10$4KUDJ2bwsv7yh0Oa6OfPuONtExgvkX9O.XXCsFbY7XvAocdtS0OMi' WHERE email IN ('admin@delivio.com','alice@delivio.com','bob@delivio.com','pizzaroma@delivio.com','sushitokyo@delivio.com','burger@delivio.com','sophie@delivio.com'); 

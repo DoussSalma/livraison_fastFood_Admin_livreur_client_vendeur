@@ -1,0 +1,174 @@
+version: '3.8'
+
+services:
+  # ─── Databases ───────────────────────────────────────────────
+  postgres:
+    image: postgres:15-alpine
+    container_name: delivio-postgres
+    environment:
+      POSTGRES_USER: delivio
+      POSTGRES_PASSWORD: delivio123
+      POSTGRES_DB: delivio
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init-db.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - delivio-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U delivio"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: delivio-redis
+    ports:
+      - "6379:6379"
+    networks:
+      - delivio-net
+
+  # ─── Microservices ────────────────────────────────────────────
+  user-service:
+    build: ./services/user-service
+    container_name: delivio-users
+    environment:
+      PORT: 3001
+      DATABASE_URL: postgresql://delivio:delivio123@postgres:5432/delivio
+      JWT_SECRET: delivio_super_secret_jwt_2024
+      NODE_ENV: development
+    ports:
+      - "3001:3001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - delivio-net
+    restart: unless-stopped
+
+  order-service:
+    build: ./services/order-service
+    container_name: delivio-orders
+    environment:
+      PORT: 3002
+      DATABASE_URL: postgresql://delivio:delivio123@postgres:5432/delivio
+      USER_SERVICE_URL: http://user-service:3001
+      NOTIFICATION_SERVICE_URL: http://notification-service:3005
+      JWT_SECRET: delivio_super_secret_jwt_2024
+      NODE_ENV: development
+    ports:
+      - "3002:3002"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - delivio-net
+    restart: unless-stopped
+
+  delivery-service:
+    build: ./services/delivery-service
+    container_name: delivio-delivery
+    environment:
+      PORT: 3003
+      DATABASE_URL: postgresql://delivio:delivio123@postgres:5432/delivio
+      ORDER_SERVICE_URL: http://order-service:3002
+      NOTIFICATION_SERVICE_URL: http://notification-service:3005
+      JWT_SECRET: delivio_super_secret_jwt_2024
+      NODE_ENV: development
+    ports:
+      - "3003:3003"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - delivio-net
+    restart: unless-stopped
+
+  tracking-service:
+    build: ./services/tracking-service
+    container_name: delivio-tracking
+    environment:
+      PORT: 3004
+      REDIS_URL: redis://redis:6379
+      DATABASE_URL: postgresql://delivio:delivio123@postgres:5432/delivio
+      JWT_SECRET: delivio_super_secret_jwt_2024
+      NODE_ENV: development
+    ports:
+      - "3004:3004"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - delivio-net
+    restart: unless-stopped
+
+  notification-service:
+    build: ./services/notification-service
+    container_name: delivio-notifications
+    environment:
+      PORT: 3005
+      DATABASE_URL: postgresql://delivio:delivio123@postgres:5432/delivio
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: delivio_super_secret_jwt_2024
+      NODE_ENV: development
+    ports:
+      - "3005:3005"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - delivio-net
+    restart: unless-stopped
+
+  # ─── API Gateway ─────────────────────────────────────────────
+  api-gateway:
+    build: ./api-gateway
+    container_name: delivio-gateway
+    environment:
+      PORT: 3000
+      USER_SERVICE_URL: http://user-service:3001
+      ORDER_SERVICE_URL: http://order-service:3002
+      DELIVERY_SERVICE_URL: http://delivery-service:3003
+      TRACKING_SERVICE_URL: http://tracking-service:3004
+      NOTIFICATION_SERVICE_URL: http://notification-service:3005
+      JWT_SECRET: delivio_super_secret_jwt_2024
+      NODE_ENV: development
+    ports:
+      - "3000:3000"
+    depends_on:
+      - user-service
+      - order-service
+      - delivery-service
+      - tracking-service
+      - notification-service
+    networks:
+      - delivio-net
+    restart: unless-stopped
+
+  # ─── Frontend ────────────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: ""
+    container_name: delivio-frontend
+    ports:
+      - "5173:80"
+    depends_on:
+      - api-gateway
+    networks:
+      - delivio-net
+    restart: unless-stopped
+
+networks:
+  delivio-net:
+    driver: bridge
+
+volumes:
+  postgres_data:
